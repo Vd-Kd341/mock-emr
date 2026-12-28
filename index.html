@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mock EMR: intake and coverage</title>
+<meta name="claude:search" content="A mock EMR with synthetic patients. Add and search patients, schedule appointments, and record insurance coverage and verification results. Includes a payer summary and CSV export.">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--fg:#17232e;--mute:#566573;--line:#cfd8df;--acc:#0b6170;--on:#fff;--ok:#1c6b38;--bad:#a32b2b;--warn:#855400;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10171d;--card:#18222b;--fg:#e6edf2;--mute:#9fb0bd;--line:#33434f;--acc:#62c3d1;--on:#08262c;--ok:#72cf8e;--bad:#ff928b;--warn:#e8b85c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10171d;--card:#18222b;--fg:#e6edf2;--mute:#9fb0bd;--line:#33434f;--acc:#62c3d1;--on:#08262c;--ok:#72cf8e;--bad:#ff928b;--warn:#e8b85c;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:16px}h1{font-size:20px;margin:0 0 4px}h2{font-size:16px}
+p{margin:4px 0;color:var(--mute)}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:7px 10px}
+button{cursor:pointer}button.p{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+fieldset{border:1px solid var(--line);background:var(--card);margin:0 0 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+legend{font-weight:600}label{display:grid;gap:3px;color:var(--mute);font-size:13px}label>*{width:100%;font-size:15px}
+.Covered{color:var(--ok)}.Inactive{color:var(--bad)}.Pending,.Missing{color:var(--warn)}
+#msg{font-weight:600;color:var(--warn);min-height:1.4em}
+</style></head><body><main>
+<h1>Mock EMR</h1><p>Synthetic data only. Not for real patient information.</p>
+<nav><button id="nav-patients">Patients</button><button id="nav-new" class="p">Add patient</button><button id="nav-report">Verification summary</button><button id="nav-reset">Reset sample data</button></nav>
+<div id="msg" role="status"></div><div id="view"></div>
+</main>
+<script>
+const KEY='mockemr1',$=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const STAT=['Pending','Covered','Inactive','Missing data'];
+const F={'Patient':[['pid','Patient ID'],['first','First name'],['last','Last name'],['dob','Date of birth','date'],['phone','Phone'],['email','Email'],['address','Address'],['history','Medical history','area'],['symptoms','Symptoms','area'],['packet','Source packet file']],
+'Appointment':[['apptDate','Service date','date'],['apptTime','Time','time'],['provider','Provider']],
+'Insurance coverage':[['payer','Payer'],['memberId','Member ID'],['group','Group number'],['plan','Plan name'],['subscriber','Subscriber name'],['relation','Relationship to subscriber',['Self','Spouse','Child','Other']],['effective','Effective date','date'],['term','Termination date','date']],
+'Verification result':[['status','Coverage status',STAT],['copay','Copay'],['deductible','Deductible'],['verifiedAt','Verified at','datetime-local'],['source','Verification source'],['notes','Notes','area']]};
+const PAYERS=['Northstar Health','BluePeak Mutual','Cedar Care Plan','Summit Assurance','Harbor Benefit'];
+function seed(){return 'Ava Reed,Liam Ortiz,Noah Patel,Mia Chen,Ethan Brooks,Zoe Carter,Owen Diaz,Lily Nguyen,Lucas Gray,Emma Shah,Jack Moore,Nora Kim'.split(',').map((n,i)=>{const[first,last]=n.split(' '),s=['Covered','Covered','Inactive','Pending','Missing data','Covered'][i%6],done=s!='Pending';return{pid:'SYN-'+(1001+i),first,last,dob:(1958+i*4)+'-0'+(i%9+1)+'-1'+(i%9),phone:'555-01'+(10+i),apptDate:'2027-01-'+(11+i%5),apptTime:(9+i%7+'').padStart(2,'0')+':00',provider:i%2?'Dr. Hale':'Dr. Vance',payer:PAYERS[i%5],memberId:s=='Missing data'?'':'MBR'+(700100+i*37),relation:'Self',subscriber:n,status:s,copay:s=='Covered'?'$25':'',deductible:s=='Covered'?'$1,500':'',verifiedAt:done?'2026-12-28T09:'+(10+i):'',source:done?'Simulated sample':''}})}
+let data;try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(data))data=seed();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){return false}}
+const say=t=>$('msg').textContent=t;
+const badge=s=>`<span class="${esc(String(s).split(' ')[0])}">${esc(s)}</span>`;
+function table(rows){return `<div class="scroll"><table><thead><tr><th>Patient ID<th>Name<th>DOB<th>Payer<th>Member ID<th>Appointment<th>Status<th></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.pid)}<td>${esc(p.first+' '+p.last)}<td>${esc(p.dob)}<td>${esc(p.payer)}<td>${esc(p.memberId)}<td>${esc((p.apptDate||'')+' '+(p.apptTime||''))}<td>${badge(p.status)}<td><button data-open="${esc(p.pid)}" id="open-${esc(p.pid)}">Open</button>`).join('')||'<tr><td colspan="8">No matching patient. Use Add patient.'}</tbody></table></div>`}
+function list(){say('');$('view').innerHTML=`<div class="row"><input id="q" placeholder="Name, patient ID or member ID" aria-label="Search"><input id="qdob" type="date" aria-label="Search by date of birth"></div><div id="res"></div>`;
+const run=()=>{const q=$('q').value.trim().toLowerCase(),d=$('qdob').value;$('res').innerHTML=table(data.filter(p=>(!q||[p.first+' '+p.last,p.pid,p.memberId].join('|').toLowerCase().includes(q))&&(!d||p.dob==d)))};
+$('q').oninput=$('qdob').oninput=run;run()}
+function field([k,l,t],v){const a=`id="${k}" name="${k}"`;return `<label>${l}${Array.isArray(t)?`<select ${a}>${t.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`:t=='area'?`<textarea ${a}>${esc(v)}</textarea>`:`<input ${a} type="${t||'text'}" value="${esc(v)}">`}</label>`}
+function form(old){say('');const p=old||{pid:'SYN-'+(Math.max(1000,...data.map(x=>+x.pid.replace(/\D/g,'')||0))+1),status:'Pending',relation:'Self'};let confirmed='';
+$('view').innerHTML=`<h2>${old?esc(p.first+' '+p.last):'New patient'}</h2><form id="f" novalidate>${Object.entries(F).map(([g,a])=>`<fieldset><legend>${g}</legend>${a.map(x=>field(x,p[x[0]])).join('')}</fieldset>`).join('')}<button class="p" id="save">Save patient</button></form>`;
+if(old)$('pid').readOnly=true;
+$('f').onsubmit=e=>{e.preventDefault();const n=Object.fromEntries(new FormData($('f')));for(const k in n)n[k]=n[k].trim();
+if(!n.pid||!n.first||!n.last||!n.dob)return say('Not saved: patient ID, first name, last name and date of birth are required.');
+if(!old&&data.some(x=>x.pid==n.pid))return say('Not saved: this patient ID already exists. Search for it and open the record.');
+const twin=data.find(x=>x!==old&&(x.first+x.last).toLowerCase()==(n.first+n.last).toLowerCase()&&x.dob!=n.dob),sig=n.first+n.last+n.dob;
+if(twin&&confirmed!=sig){confirmed=sig;return say(`Staff confirmation needed: ${twin.pid} has the same name with DOB ${twin.dob}. Check identity, then press Save patient again.`)}
+if(old)Object.assign(old,n);else data.push(n);const ok=save();form(old||n);say(ok?'Saved '+n.pid+'.':'Saved for this session only: browser storage is unavailable.')};scrollTo(0,0)}
+function report(){say('');const cols=Object.values(F).flat().map(x=>x[0]),cell=v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+$('view').innerHTML=`<h2>Coverage outcomes by payer</h2><div class="scroll"><table><tr><th>Payer${STAT.map(s=>'<th>'+s).join('')}${[...new Set(data.map(p=>p.payer||''))].map(y=>`<tr><td>${esc(y||'No payer')}`+STAT.map(s=>{const c=data.filter(p=>(p.payer||'')==y&&p.status==s).length;return `<td>${c?`<button data-payer="${esc(y)}" data-status="${s}">${c}</button>`:0}`}).join('')).join('')}</table></div><div id="drill"></div><h2>Batch export (CSV)</h2><textarea id="csv" rows="6" readonly style="width:100%"></textarea>`;
+$('csv').value=[cols.join(','),...data.map(p=>cols.map(k=>cell(p[k])).join(','))].join('\n')}
+$('view').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)form(data.find(p=>p.pid==b.dataset.open));else if(b.dataset.status)$('drill').innerHTML='<h2>Records</h2>'+table(data.filter(p=>(p.payer||'')==b.dataset.payer&&p.status==b.dataset.status))};
+$('nav-patients').onclick=list;$('nav-new').onclick=()=>form();$('nav-report').onclick=report;
+let armed=0;$('nav-reset').onclick=()=>{if(Date.now()-armed>5000){armed=Date.now();return say('Press Reset sample data again to erase your changes.')}data=seed();save();list()};
+list();
+</script></body></html>
