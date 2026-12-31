@@ -35,9 +35,13 @@ const F={'Patient':[['pid','Patient ID'],['first','First name'],['last','Last na
 'Verification result':[['status','Coverage status',STAT],['copay','Copay'],['deductible','Deductible'],['verifiedAt','Verified at','datetime-local'],['source','Verification source'],['notes','Notes','area']]};
 const PAYERS=['Northstar Health','BluePeak Mutual','Cedar Care Plan','Summit Assurance','Harbor Benefit'];
 function seed(){return 'Ava Reed,Liam Ortiz,Noah Patel,Mia Chen,Ethan Brooks,Zoe Carter,Owen Diaz,Lily Nguyen,Lucas Gray,Emma Shah,Jack Moore,Nora Kim'.split(',').map((n,i)=>{const[first,last]=n.split(' '),s=['Covered','Covered','Inactive','Pending','Missing data','Covered'][i%6],done=s!='Pending';return{pid:'SYN-'+(1001+i),first,last,dob:(1958+i*4)+'-0'+(i%9+1)+'-1'+(i%9),phone:'555-01'+(10+i),apptDate:'2027-01-'+(11+i%5),apptTime:(9+i%7+'').padStart(2,'0')+':00',provider:i%2?'Dr. Hale':'Dr. Vance',payer:PAYERS[i%5],memberId:s=='Missing data'?'':'MBR'+(700100+i*37),relation:'Self',subscriber:n,status:s,copay:s=='Covered'?'$25':'',deductible:s=='Covered'?'$1,500':'',verifiedAt:done?'2026-12-28T09:'+(10+i):'',source:done?'Simulated sample':''}})}
-let data;try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!Array.isArray(data))data=seed();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){return false}}
+const API='https://tmeoflblqkcpqwztyatn.supabase.co/rest/v1/patients',APIKEY='sb_publishable_5nCFGyK5Cw5Sxy4yY5oFHA_bDdf1Dxr';
+let data=[];
+async function api(query,method='GET',body,prefer){const r=await fetch(API+query,{method,cache:'no-store',headers:{apikey:APIKEY,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},body:body&&JSON.stringify(body)});if(!r.ok){const e=new Error('Database error '+r.status);e.status=r.status;throw e}return method=='GET'?r.json():null}
+const row=p=>({pid:p.pid,data:p});
+async function load(){let rows=await api('?select=data&order=pid');if(!rows.length){await api('','POST',seed().map(row),'resolution=ignore-duplicates');rows=await api('?select=data&order=pid')}data=rows.map(r=>r.data)}
+const fail=e=>say('Not completed: '+e.message+'. Check the connection and try again.');
+async function go(view){say('Loading...');try{await load();view()}catch(e){fail(e)}}
 const say=t=>$('msg').textContent=t;
 const badge=s=>`<span class="${esc(String(s).split(' ')[0])}">${esc(s)}</span>`;
 function table(rows){return `<div class="scroll"><table><thead><tr><th>Patient ID<th>Name<th>DOB<th>Payer<th>Member ID<th>Appointment<th>Status<th></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.pid)}<td>${esc(p.first+' '+p.last)}<td>${esc(p.dob)}<td>${esc(p.payer)}<td>${esc(p.memberId)}<td>${esc((p.apptDate||'')+' '+(p.apptTime||''))}<td>${badge(p.status)}<td><button data-open="${esc(p.pid)}" id="open-${esc(p.pid)}">Open</button>`).join('')||'<tr><td colspan="8">No matching patient. Use Add patient.'}</tbody></table></div>`}
@@ -48,17 +52,20 @@ function field([k,l,t],v){const a=`id="${k}" name="${k}"`;return `<label>${l}${A
 function form(old){say('');const p=old||{pid:'SYN-'+(Math.max(1000,...data.map(x=>+x.pid.replace(/\D/g,'')||0))+1),status:'Pending',relation:'Self'};let confirmed='';
 $('view').innerHTML=`<h2>${old?esc(p.first+' '+p.last):'New patient'}</h2><form id="f" novalidate>${Object.entries(F).map(([g,a])=>`<fieldset><legend>${g}</legend>${a.map(x=>field(x,p[x[0]])).join('')}</fieldset>`).join('')}<button class="p" id="save">Save patient</button></form>`;
 if(old)$('pid').readOnly=true;
-$('f').onsubmit=e=>{e.preventDefault();const n=Object.fromEntries(new FormData($('f')));for(const k in n)n[k]=n[k].trim();
+$('f').onsubmit=async e=>{e.preventDefault();const n=Object.fromEntries(new FormData($('f')));for(const k in n)n[k]=n[k].trim();
 if(!n.pid||!n.first||!n.last||!n.dob)return say('Not saved: patient ID, first name, last name and date of birth are required.');
+try{await load()}catch(e){return fail(e)}
 if(!old&&data.some(x=>x.pid==n.pid))return say('Not saved: this patient ID already exists. Search for it and open the record.');
-const twin=data.find(x=>x!==old&&(x.first+x.last).toLowerCase()==(n.first+n.last).toLowerCase()&&x.dob!=n.dob),sig=n.first+n.last+n.dob;
+const twin=data.find(x=>x.pid!=n.pid&&(x.first+x.last).toLowerCase()==(n.first+n.last).toLowerCase()&&x.dob!=n.dob),sig=n.first+n.last+n.dob;
 if(twin&&confirmed!=sig){confirmed=sig;return say(`Staff confirmation needed: ${twin.pid} has the same name with DOB ${twin.dob}. Check identity, then press Save patient again.`)}
-if(old)Object.assign(old,n);else data.push(n);const ok=save();form(old||n);say(ok?'Saved '+n.pid+'.':'Saved for this session only: browser storage is unavailable.')};scrollTo(0,0)}
+const rec={...(old?data.find(x=>x.pid==old.pid):{}),...n};$('save').disabled=true;say('Saving...');
+try{await api('','POST',row(rec),old?'resolution=merge-duplicates':undefined);await load()}catch(e){$('save').disabled=false;return e.status==409?say('Not saved: this patient ID already exists.'):fail(e)}
+form(rec);say('Saved '+rec.pid+'.')};scrollTo(0,0)}
 function report(){say('');const cols=Object.values(F).flat().map(x=>x[0]),cell=v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
 $('view').innerHTML=`<h2>Coverage outcomes by payer</h2><div class="scroll"><table><tr><th>Payer${STAT.map(s=>'<th>'+s).join('')}${[...new Set(data.map(p=>p.payer||''))].map(y=>`<tr><td>${esc(y||'No payer')}`+STAT.map(s=>{const c=data.filter(p=>(p.payer||'')==y&&p.status==s).length;return `<td>${c?`<button data-payer="${esc(y)}" data-status="${s}">${c}</button>`:0}`}).join('')).join('')}</table></div><div id="drill"></div><h2>Batch export (CSV)</h2><textarea id="csv" rows="6" readonly style="width:100%"></textarea>`;
 $('csv').value=[cols.join(','),...data.map(p=>cols.map(k=>cell(p[k])).join(','))].join('\n')}
-$('view').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)form(data.find(p=>p.pid==b.dataset.open));else if(b.dataset.status)$('drill').innerHTML='<h2>Records</h2>'+table(data.filter(p=>(p.payer||'')==b.dataset.payer&&p.status==b.dataset.status))};
-$('nav-patients').onclick=list;$('nav-new').onclick=()=>form();$('nav-report').onclick=report;
-let armed=0;$('nav-reset').onclick=()=>{if(Date.now()-armed>5000){armed=Date.now();return say('Press Reset sample data again to erase your changes.')}data=seed();save();list()};
-list();
+$('view').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)go(()=>form(data.find(p=>p.pid==b.dataset.open)));else if(b.dataset.status)$('drill').innerHTML='<h2>Records</h2>'+table(data.filter(p=>(p.payer||'')==b.dataset.payer&&p.status==b.dataset.status))};
+$('nav-patients').onclick=()=>go(list);$('nav-new').onclick=()=>go(()=>form());$('nav-report').onclick=()=>go(report);
+let armed=0;$('nav-reset').onclick=async()=>{if(Date.now()-armed>5000){armed=Date.now();return say('Press Reset sample data again to erase ALL shared records.')}armed=0;try{await api('?pid=not.is.null','DELETE')}catch(e){return fail(e)}go(list)};
+go(list);
 </script></body></html>
